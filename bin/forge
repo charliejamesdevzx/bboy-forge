@@ -1,0 +1,198 @@
+#!/bin/bash
+# bboy-forge executable
+set -eu
+umask 077
+export LC_ALL=C
+unset CDPATH
+die() {
+  echo "forge: $*" >&2; exit 2
+}
+usage() {
+  cat <<'HELP'
+forge 0.1.0
+  init | doctor | status | history | help
+  plan TITLE CRITERION... | accept NUMBER
+  skills | run NAME [--allow-agent claude|codex|gemini|opencode|ollama|generic [MODEL_OR_PATH]]
+  build SLUG | review [BASE_COMMIT] | verify [-- PROGRAM ARG...]
+  release
+HELP
+}
+cmd=${1:-help}
+case $cmd in help | -h | --help)
+  usage; exit
+  ;;
+esac
+shift
+[[ -z ${FORGE_ACTIVE:-} ]] || die recursive
+export FORGE_ACTIVE=1
+base=$(cd "$(dirname "$0")/.." && pwd -P)
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c color.ui=false "$@"; }
+root=$(g rev-parse --show-toplevel) || die "run inside a Git worktree"
+cd "$root"
+id=$(pwd -P | g hash-object --stdin)
+state=${HOME:?}/.bboy/forge/$id
+[[ $state != "$root/"* ]] || die "state would be inside the worktree"
+slug() { [[ $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]]; }
+head_id() { g rev-parse --verify HEAD; }
+clean() {
+  local changes
+  changes=$(g status --porcelain --untracked-files=all) || return 1
+  [[ -z $changes ]]
+}
+review() {
+  local ref=${1:-HEAD} files
+  if [[ $ref != HEAD ]]; then
+    [[ $ref =~ ^[a-fA-F0-9]{7,64}$ ]] || die "expected commit hash"
+  fi
+  g diff --no-textconv --no-ext-diff --stat "$ref" -- | cat -v
+  g diff --no-textconv --no-ext-diff --check "$ref" -- >/dev/null || {
+    echo "diff check failed" >&2; return 1
+  }
+  files=$(g ls-files -co --exclude-standard) || return 1
+  if grep -Eq '(^|/)(\.env(\..*)?|id_rsa|[^/]*\.(pem|key))$' <<<"$files"; then
+    echo "sensitive filename detected" >&2; return 1
+  fi
+}
+case $cmd in
+doctor)
+  echo "Git $(git --version)"
+  head_id || echo "no commit"
+  for tool in claude codex gemini opencode ollama shellcheck gitleaks; do
+    if command -v "$tool" >/dev/null; then echo "$tool available"; else echo "$tool optional, absent"; fi
+  done
+  [[ -d $state ]] || echo "run forge init"
+  exit 0
+  ;;
+skills | run)
+  for d in "$base/share/bboy-forge/skills" .forge/skills; do
+    [[ -d $d && ! -L $d ]] || continue
+    [[ $d != .forge/skills || ! -L .forge ]] || continue
+    for file in "$d"/*.md; do
+      [[ -f $file && ! -L $file ]] || continue
+      name=${file##*/}
+      name=${name%.md}
+      slug "$name" || continue
+      if [[ $cmd == skills ]]; then
+        echo "$name"; continue
+      fi
+      [[ $name == "${1:-}" ]] || continue
+      if [[ $# == 1 ]]; then
+        cat -v "$file"; exit
+      fi
+      [[ ${2:-} == --allow-agent ]] || die "agent authorization required"
+      prompt=$(head -c 16384 "$file" | cat -v)
+      case ${3:-} in
+      claude) set -- claude -p ;;
+      codex) set -- codex exec - ;;
+      gemini) set -- gemini -p "Read the brief from stdin" ;;
+      opencode) set -- opencode run "Read the brief from stdin" ;;
+      ollama)
+        slug "${4:-}" || die "give a local model alias"
+        set -- ollama run "$4"
+        ;;
+      generic)
+        [[ ${4:-} == /* && -x $4 ]] || die "give an absolute executable path"
+        set -- "$4"
+        ;;
+      *) die "unknown agent" ;;
+      esac
+      "$@" <<<"$prompt"; exit
+    done
+  done
+  [[ $cmd == skills ]] || die "unknown skill"
+  exit 0
+  ;;
+init)
+  mkdir -p "$state"
+  echo "$state"; exit
+  ;;
+esac
+[[ -d $state ]] || die "run forge init"
+mkdir "$state/lock" 2>/dev/null || die "busy or stale lock in $state"
+trap 'rmdir "$state/lock"' EXIT
+trap 'exit 130' INT TERM HUP
+record() { printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$cmd" "$(head_id 2>/dev/null || echo unborn)" "$1" >>"$state/history"; }
+plan=$state/plan
+case $cmd in
+plan)
+  (($# >= 2)) || die "title and criteria required"
+  for arg; do [[ -n $arg && $arg != *[[:cntrl:]]* ]] || die "empty or multiline input"; done
+  tmp=$(mktemp "$state/new.XXXXXXXX")
+  printf '%s\n' "$@" >"$tmp"
+  rm -f "$state"/ok-* "$state/proof"
+  mv "$tmp" "$plan"
+  record 0
+  ;;
+status | release)
+  rev=$(head_id)
+  if [[ $cmd == release ]]; then
+    clean || {
+      echo "dirty tree"; exit 1
+    }
+    review
+  fi
+  [[ -f $plan ]] || {
+    echo "no plan"; exit 1
+  }
+  i=0
+  ready=yes
+  while IFS= read -r line; do
+    if ((i == 0)); then
+      echo "$line"
+    else
+      mark=' '
+      if grep -qx "$rev" "$state/ok-$i" 2>/dev/null; then mark=x; else ready=no; fi
+      printf '%d [%s] %s\n' "$i" "$mark" "$line"
+    fi
+    i=$((i + 1))
+  done <"$plan"
+  if ! grep -qx "$rev" "$state/proof" 2>/dev/null; then
+    echo "verification needed"
+    ready=no
+  fi
+  if [[ $cmd == release ]]; then
+    [[ $ready == yes ]] || exit 1
+    record 0
+    echo "candidate $rev"
+  fi
+  ;;
+accept)
+  [[ ${1:-} =~ ^[1-9][0-9]{0,5}$ && -f $plan ]] || die "invalid criterion"
+  (($1 < $(wc -l <"$plan"))) || die "no such criterion"
+  clean || die "commit changes first"
+  head_id >"$state/ok-$1"
+  record "$1"
+  ;;
+build)
+  slug "${1:-}" || die "invalid slug"
+  mkdir -p "$state/trees"
+  g worktree add -b "forge/$1" "$state/trees/$1" HEAD
+  echo "$state/trees/$1"
+  record 0
+  ;;
+review)
+  review "${1:-HEAD}"
+  record 0
+  ;;
+verify)
+  rm -f "$state/proof"
+  rev=$(head_id)
+  review || {
+    record 1; exit 1
+  }
+  if (($#)); then
+    [[ $1 == -- && $# -gt 1 && $2 != -* ]] || die "expected -- PROGRAM"
+    shift
+    before=dirty
+    if clean; then before=clean; fi
+    rc=0
+    command "$@" || rc=$?
+    record "$rc"
+    if [[ $rc == 0 && $before == clean && $(head_id) == "$rev" ]] && clean; then printf '%s\n' "$rev" >"$state/proof"; fi
+    exit "$rc"
+  fi
+  record static
+  ;;
+history) if [[ -f $state/history ]]; then cat "$state/history"; fi ;;
+*) die "unknown command" ;;
+esac
