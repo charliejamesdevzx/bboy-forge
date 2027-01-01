@@ -57,3 +57,8 @@ setup() {
   "$BATS_TEST_DIRNAME/../scripts/install.sh" uninstall
   [ ! -e "$PREFIX/share/bboy-forge/skills/tdd.md" ]
 }
+@test "review recognizes a key even when Git would quote the filename" {
+  touch $'newline\ncredential.key'
+  run "$F" review
+  [ "$status" = 1 ]
+}

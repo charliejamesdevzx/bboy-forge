@@ -25,3 +25,5 @@ scripts/install.sh
 ```
 
 Stop on any mismatch. Checksums detect corruption. Authenticate the source separately.
+
+Upgrades stop if a bundled skill has changed locally. Move custom copies to .forge/skills under new names before retrying. Uninstall keeps modified skills.
