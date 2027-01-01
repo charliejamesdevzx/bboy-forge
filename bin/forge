@@ -1,6 +1,6 @@
 #!/bin/bash
 # bboy-forge executable
-set -eu
+set -euo pipefail
 umask 077
 export LC_ALL=C
 unset CDPATH
@@ -40,7 +40,7 @@ clean() {
   [[ -z $changes ]]
 }
 review() {
-  local ref=${1:-HEAD} files
+  local ref=${1:-HEAD} path
   if [[ $ref != HEAD ]]; then
     [[ $ref =~ ^[a-fA-F0-9]{7,64}$ ]] || die "expected commit hash"
   fi
@@ -48,10 +48,15 @@ review() {
   g diff --no-textconv --no-ext-diff --check "$ref" -- >/dev/null || {
     echo "diff check failed" >&2; return 1
   }
-  files=$(g ls-files -co --exclude-standard) || return 1
-  if grep -Eq '(^|/)(\.env(\..*)?|id_rsa|[^/]*\.(pem|key))$' <<<"$files"; then
-    echo "sensitive filename detected" >&2; return 1
-  fi
+  g ls-files -z -co --exclude-standard | (
+    bad=0
+    while IFS= read -r -d '' path; do
+      case ${path##*/} in .env | .env.* | id_rsa | *.pem | *.key) bad=1 ;; esac
+    done
+    if ((bad)); then
+      echo "sensitive filename detected" >&2; exit 1
+    fi
+  )
 }
 case $cmd in
 doctor)
@@ -186,7 +191,7 @@ verify)
     before=dirty
     if clean; then before=clean; fi
     rc=0
-    command "$@" || rc=$?
+    (command "$@") || rc=$?
     record "$rc"
     if [[ $rc == 0 && $before == clean && $(head_id) == "$rev" ]] && clean; then printf '%s\n' "$rev" >"$state/proof"; fi
     exit "$rc"

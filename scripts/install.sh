@@ -13,16 +13,43 @@ if [ -e "$target" ] || [ -L "$target" ]; then
     echo "Refusing to replace $target" >&2; exit 1
   fi
 fi
-assets=$dest/../share/bboy-forge/skills
+assets=${dest%/*}/share/bboy-forge/skills
+for dir in "${dest%/*}/share" "${assets%/*}" "$assets"; do
+  [ ! -L "$dir" ] || {
+    echo "Refusing symlink $dir" >&2; exit 1
+  }
+done
+manifest=$assets/.installed
+[ ! -L "$manifest" ] || exit 1
+owned() {
+  [ -f "$1" ] && [ ! -L "$1" ] && [ -f "$manifest" ] &&
+    grep -Fqx "$(git hash-object --no-filters "$1") ${1##*/}" "$manifest"
+}
 if [ "${1:-install}" = install ]; then
   mkdir -p "$assets"
   for file in share/bboy-forge/skills/*.md; do
     item=$assets/${file##*/}
-    [ ! -L "$item" ] || exit 1
-    cp "$file" "$item"
+    if [ -e "$item" ] || [ -L "$item" ]; then
+      owned "$item" || {
+        echo "Preserving $item" >&2; exit 1
+      }
+    fi
   done
+  list=$(mktemp "$assets/.list.XXXXXXXX")
+  for file in share/bboy-forge/skills/*.md; do
+    item=$assets/${file##*/}
+    tmp=$(mktemp "$assets/.skill.XXXXXXXX")
+    cp "$file" "$tmp"
+    mv -f "$tmp" "$item"
+    printf '%s %s\n' "$(git hash-object --no-filters "$item")" "${item##*/}" >>"$list"
+  done
+  mv -f "$list" "$manifest"
 elif [ "$1" = uninstall ]; then
-  for file in share/bboy-forge/skills/*.md; do rm -f "$assets/${file##*/}"; done
+  for file in share/bboy-forge/skills/*.md; do
+    item=$assets/${file##*/}
+    if owned "$item"; then rm -f "$item"; fi
+  done
+  rm -f "$manifest"
   rmdir "$assets" "${assets%/*}" 2>/dev/null || :
 fi
 case ${1:-install} in

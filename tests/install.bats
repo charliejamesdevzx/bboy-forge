@@ -11,3 +11,14 @@
   [ "$status" = 1 ]
   grep mine "$PREFIX/bin/forge"
 }
+@test "custom edits to installed skills survive upgrades and uninstall" {
+  export PREFIX="$BATS_TEST_TMPDIR/prefix"
+  script="$BATS_TEST_DIRNAME/../scripts/install.sh"
+  "$script"
+  item="$PREFIX/share/bboy-forge/skills/review.md"
+  echo mine >"$item"
+  run "$script"
+  [ "$status" = 1 ]
+  "$script" uninstall
+  grep -qx mine "$item"
+}
