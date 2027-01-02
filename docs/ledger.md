@@ -7,3 +7,10 @@ Goal: prevent release approval from drifting across revisions. Six local Bats ca
 ### Pre-release review
 
 Reproduced a missed key filename containing a newline and overwritten skill edits. NUL-delimited paths and an install manifest passed both regression tests. Updated the checkout pin and standard Apple Silicon runner after hosted deprecation warnings and queue delays.
+
+## 0.1.1
+
+Reproduced two checkout selection failures using a redirected Git environment
+and a directory whose name ends in a newline. Preserve the complete Git path
+before validation and reject overrides before state access. Tests also check
+that a nested directory with spaces uses the parent checkout's state.

@@ -9,7 +9,7 @@ die() {
 }
 usage() {
   cat <<'HELP'
-forge 0.1.0
+forge 0.1.1
   init | doctor | status | history | help
   plan TITLE CRITERION... | accept NUMBER
   skills | run NAME [--allow-agent claude|codex|gemini|opencode|ollama|generic [MODEL_OR_PATH]]
@@ -27,8 +27,18 @@ shift
 export FORGE_ACTIVE=1
 base=$(cd "$(dirname "$0")/.." && pwd -P)
 g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c color.ui=false "$@"; }
-root=$(g rev-parse --show-toplevel) || die "run inside a Git worktree"
-cd "$root"
+# A hook or parent process can redirect Git to a different checkout or index.
+for var in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; do
+  [[ -z ${!var+x} ]] || die "unset $var before running forge"
+done
+# Keep the Git line terminator distinct from any newline in the path itself.
+root=$(g rev-parse --show-toplevel && printf .) || die "expected a Git worktree"
+root=${root%$'\n.'}
+[[ $root == /* && $root != *[[:cntrl:]]* ]] || die "unsupported worktree path"
+here=$(pwd -P && printf .)
+here=${here%$'\n.'}
+[[ $here == "$root" || $here == "$root/"* ]] || die "worktree path is outside the current checkout"
+cd -P "$root"
 id=$(pwd -P | g hash-object --stdin)
 state=${HOME:?}/.bboy/forge/$id
 [[ $state != "$root/"* ]] || die "state would be inside the worktree"
