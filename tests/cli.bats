@@ -146,3 +146,50 @@ setup() {
   [ "$status" = 2 ]
   "$F" status | grep -F '1 [x]'
 }
+@test "JSON status reports approvals without plan text or release side effects" {
+  "$F" plan 'private "title"' 'sensitive' '$(touch bad)' third
+  "$F" accept 2
+  "$F" verify -- true
+  before=$("$F" history)
+  run "$F" status --json
+  [ "$status" = 0 ]
+  expected='{"schema":1,"revision":"'$(git rev-parse HEAD)'","clean":true,"review_passed":true,"criteria":3,"accepted":[2],"pending":[1,3],"verified":true,"release_ready":false}'
+  [ "$output" = "$expected" ]
+  [ "$("$F" history)" = "$before" ]
+  [ ! -e bad ]
+  "$F" accept 1
+  "$F" accept 3
+  "$F" status --json | grep -F '"release_ready":true'
+  "$F" release
+  touch dirty
+  "$F" status --json | grep -F '"clean":false' | grep -F '"release_ready":false'
+  git add dirty
+  git commit -qm update
+  "$F" status --json | grep -F '"accepted":[],"pending":[1,2,3],"verified":false'
+}
+@test "JSON status distinguishes missing plan and failed review" {
+  "$F" status --json | grep -F '"criteria":0,"accepted":[],"pending":[]' | grep -F '"release_ready":false'
+  touch private.key
+  "$F" status --json | grep -F '"review_passed":false'
+  run "$F" status --json extra
+  [ "$status" = 2 ]
+}
+@test "JSON status before the first commit has no revision or release" {
+  mkdir unborn
+  cd unborn
+  git init -q -b main
+  "$F" init
+  "$F" plan new first
+  "$F" status --json | grep -F '"revision":null' | grep -F '"pending":[1]' | grep -F '"release_ready":false'
+}
+@test "an incomplete final criterion cannot silently disappear from release checks" {
+  state=$("$F" init)
+  "$F" plan fix first second
+  "$F" accept 1
+  "$F" verify -- true
+  printf 'fix\nfirst\nsecond' >"$state/plan"
+  run "$F" release
+  [ "$status" != 0 ]
+  run "$F" status --json
+  [ "$status" = 2 ]
+}

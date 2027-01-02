@@ -9,8 +9,8 @@ die() {
 }
 usage() {
   cat <<'HELP'
-forge 0.2.0
-  init | doctor | status | history | help
+forge 0.3.0
+  init | doctor | status [--json] | history | help
   plan TITLE CRITERION... | accept NUMBER | revoke NUMBER
   skills | run NAME [--allow-agent claude|codex|gemini|opencode|ollama|generic [MODEL_OR_PATH]]
   build SLUG | review [BASE_COMMIT] | verify [-- PROGRAM ARG...]
@@ -54,7 +54,7 @@ review() {
   if [[ $ref != HEAD ]]; then
     [[ $ref =~ ^[a-fA-F0-9]{7,64}$ ]] || die "expected commit hash"
   fi
-  g diff --no-textconv --no-ext-diff --stat "$ref" -- | cat -v
+  g diff --no-textconv --no-ext-diff --stat "$ref" -- | cat -v || return 1
   g diff --no-textconv --no-ext-diff --check "$ref" -- >/dev/null || {
     echo "diff check failed" >&2; return 1
   }
@@ -139,35 +139,64 @@ plan)
   record 0
   ;;
 status | release)
-  rev=$(head_id)
-  if [[ $cmd == release ]]; then
-    clean || {
+  json=false
+  if [[ $cmd == status && $# == 1 && ${1:-} == --json ]]; then
+    json=true
+  elif (($#)); then
+    die "unexpected argument"
+  fi
+  rev=$(head_id 2>/dev/null || :)
+  revision=null
+  if [[ $rev =~ ^[a-f0-9]{40}$ || $rev =~ ^[a-f0-9]{64}$ ]]; then
+    revision="\"$rev\""
+  elif [[ -n $rev || $json == false ]]; then
+    die "no valid commit"
+  fi
+  # Only fixed tokens, hashes and numeric indices enter JSON.
+  accepted='' pending='' count=0 verified=false
+  if [[ -f $plan ]]; then
+    {
+      IFS= read -r title || die "invalid plan"
+      if [[ $json == false ]]; then printf '%s\n' "$title"; fi
+      while IFS= read -r line; do
+        count=$((count + 1))
+        if [[ -n $rev ]] && grep -qx "$rev" "$state/ok-$count" 2>/dev/null; then
+          mark=x
+          accepted="${accepted}${accepted:+,}$count"
+        else
+          mark=' '
+          pending="${pending}${pending:+,}$count"
+        fi
+        if [[ $json == false ]]; then printf '%d [%s] %s\n' "$count" "$mark" "$line"; fi
+      done
+      [[ -z $line ]] || die "incomplete plan"
+    } <"$plan"
+    ((count > 0)) || die "plan has no criteria"
+    if [[ -n $rev ]] && grep -qx "$rev" "$state/proof" 2>/dev/null; then
+      verified=true
+    elif [[ $json == false ]]; then
+      echo "verification needed"
+    fi
+  elif [[ $json == false ]]; then
+    echo "no plan"; exit 1
+  fi
+  if [[ $cmd == status && $json == false ]]; then exit 0; fi
+  is_clean=false reviewed=false ready=false
+  if clean; then is_clean=true; fi
+  if [[ -n $rev ]] && review "$rev" >/dev/null 2>&1; then reviewed=true; fi
+  if [[ $is_clean == true && $reviewed == true && $verified == true && -z $pending && $(head_id 2>/dev/null || :) == "$rev" ]]; then ready=true; fi
+  if [[ $json == true ]]; then
+    printf '{"schema":1,"revision":%s,"clean":%s,"review_passed":%s,"criteria":%d,"accepted":[%s],"pending":[%s],"verified":%s,"release_ready":%s}\n' \
+      "$revision" "$is_clean" "$reviewed" "$count" "$accepted" "$pending" "$verified" "$ready"
+  else
+    [[ $is_clean == true ]] || {
       echo "dirty tree"; exit 1
     }
-    review
-  fi
-  [[ -f $plan ]] || {
-    echo "no plan"; exit 1
-  }
-  i=0
-  ready=yes
-  while IFS= read -r line; do
-    if ((i == 0)); then
-      echo "$line"
-    else
-      mark=' '
-      if grep -qx "$rev" "$state/ok-$i" 2>/dev/null; then mark=x; else ready=no; fi
-      printf '%d [%s] %s\n' "$i" "$mark" "$line"
-    fi
-    i=$((i + 1))
-  done <"$plan"
-  if ! grep -qx "$rev" "$state/proof" 2>/dev/null; then
-    echo "verification needed"
-    ready=no
-  fi
-  if [[ $cmd == release ]]; then
-    [[ $ready == yes ]] || exit 1
-    record 0
+    [[ $reviewed == true ]] || {
+      echo "review failed; run forge review" >&2; exit 1
+    }
+    [[ $ready == true ]] || exit 1
+    record 0 "$rev"
     echo "candidate $rev"
   fi
   ;;

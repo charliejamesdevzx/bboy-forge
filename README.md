@@ -57,3 +57,20 @@ to withdraw criterion 2, even with uncommitted work. Release stays blocked
 until you accept it again. The plan, other decisions and verification proof
 remain intact. If the recorded decision belongs to an earlier commit,
 revocation also prevents that approval from returning on checkout.
+
+## Check release readiness from a script
+
+`forge status --json` emits one schema 1 object. The report contains
+the commit ID, cleanliness and review results, criterion count, accepted
+and pending criterion numbers, verification and release readiness. It omits
+plan text and filenames. A valid report exits 0 even when release is blocked.
+
+```sh
+forge status --json
+# Optional jq example for automation
+forge status --json | jq -e '.schema == 1 and .release_ready'
+```
+
+A missing plan reports zero criteria. Before the first commit, revision is
+null. Both block release. This snapshot leaves history unchanged. Run
+`forge release` to recheck and record a candidate.

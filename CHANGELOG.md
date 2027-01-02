@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+Preview release readiness with `forge status --json`. Reject incomplete final criteria.
+
 ## 0.2.0
 
 Withdraw one acceptance with `forge revoke NUMBER` without replacing the plan.
