@@ -84,3 +84,27 @@ setup() {
   cd 'nested folder'
   [ "$("$F" init)" = "$parent" ]
 }
+@test "a green command that changes HEAD cannot verify another revision" {
+  echo next >>file
+  git commit -qam next
+  start=$(git rev-parse HEAD)
+  "$F" plan fix "file exists"
+  "$F" accept 1
+  "$F" verify -- true
+  run "$F" verify -- git checkout -q --detach HEAD^
+  [ "$status" = 1 ]
+  [[ "$output" == *"HEAD changed"* ]]
+  "$F" history | grep -F "verify $start 0"
+  "$F" history | grep -F "invalidated $start 1"
+  git checkout -q main
+  run "$F" release
+  [ "$status" = 1 ]
+}
+@test "failed verification keeps the real exit status and starting revision" {
+  echo next >>file
+  git commit -qam next
+  start=$(git rev-parse HEAD)
+  run "$F" verify -- sh -c 'git checkout -q --detach HEAD^ && exit 23'
+  [ "$status" = 23 ]
+  "$F" history | grep -F "verify $start 23"
+}

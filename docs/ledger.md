@@ -14,3 +14,10 @@ Reproduced two checkout selection failures using a redirected Git environment
 and a directory whose name ends in a newline. Preserve the complete Git path
 before validation and reject overrides before state access. Tests also check
 that a nested directory with spaces uses the parent checkout's state.
+
+## 0.1.2
+
+A checkout inside a verification command returned success without proof and
+attributed the result to the new commit. Added fixtures for child statuses
+0 and 23. Compare the ending HEAD to the original, preserve nonzero exits
+and invalidate the verification without undoing any checkout edits.

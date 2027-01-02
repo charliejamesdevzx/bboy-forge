@@ -9,7 +9,7 @@ die() {
 }
 usage() {
   cat <<'HELP'
-forge 0.1.1
+forge 0.1.2
   init | doctor | status | history | help
   plan TITLE CRITERION... | accept NUMBER
   skills | run NAME [--allow-agent claude|codex|gemini|opencode|ollama|generic [MODEL_OR_PATH]]
@@ -126,7 +126,7 @@ esac
 mkdir "$state/lock" 2>/dev/null || die "busy or stale lock in $state"
 trap 'rmdir "$state/lock"' EXIT
 trap 'exit 130' INT TERM HUP
-record() { printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$cmd" "$(head_id 2>/dev/null || echo unborn)" "$1" >>"$state/history"; }
+record() { printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "${3:-$cmd}" "${2:-$(head_id 2>/dev/null || echo unborn)}" "$1" >>"$state/history"; }
 plan=$state/plan
 case $cmd in
 plan)
@@ -202,8 +202,15 @@ verify)
     if clean; then before=clean; fi
     rc=0
     (command "$@") || rc=$?
-    record "$rc"
-    if [[ $rc == 0 && $before == clean && $(head_id) == "$rev" ]] && clean; then printf '%s\n' "$rev" >"$state/proof"; fi
+    # Keep the child result and the evidence decision separate.
+    record "$rc" "$rev"
+    if [[ $(head_id 2>/dev/null || :) != "$rev" ]]; then
+      record 1 "$rev" invalidated
+      echo "forge: HEAD changed or disappeared during verification. Inspect the checkout and rerun." >&2
+      if ((rc == 0)); then rc=1; fi
+    elif [[ $rc == 0 && $before == clean ]] && clean; then
+      printf '%s\n' "$rev" >"$state/proof"
+    fi
     exit "$rc"
   fi
   record static

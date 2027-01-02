@@ -19,8 +19,8 @@ download the named tarball and SHA256SUMS together into an empty directory.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-tar -xzf bboy-forge-v0.1.1.tar.gz
-cd bboy-forge-v0.1.1
+tar -xzf bboy-forge-v0.1.2.tar.gz
+cd bboy-forge-v0.1.2
 scripts/install.sh
 ```
 
