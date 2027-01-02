@@ -13,7 +13,12 @@ locate the directory, confirm no command or child remains, then remove only
 the empty lock directory with rmdir. For a blocked release check forge status
 and git status, commit changes, rerun verification and reaccept each criterion.
 Exit 2 indicates usage or state errors. Gate rejection returns 1 and explicit
-verification propagates the program status.
+verification preserves nonzero program statuses. If HEAD changes or vanishes
+during a check, history records the original command result against the
+starting commit and an invalidated event. Even a successful command then
+returns 1. Inspect git status and rerun on the intended clean commit. This
+compares the endpoints only. Temporary changes reverted during a command
+are outside this check.
 
 Inspired by [Superpowers](https://github.com/obra/superpowers) skill discovery
 and [Private Journal](https://github.com/obra/private-journal-mcp) local records.
