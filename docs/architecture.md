@@ -19,3 +19,11 @@ Inspired by [Superpowers](https://github.com/obra/superpowers) skill discovery
 and [Private Journal](https://github.com/obra/private-journal-mcp) local records.
 [Smallest Agent](https://github.com/obra/smallest-agent) illustrated the risks
 of coupling model text to execution. All scripts and briefs here are original.
+
+## Checkout selection
+
+Run from the checkout or one of its subdirectories. If a Git hook or wrapper
+exports GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE, the command
+stops with exit 2. Run it from a fresh terminal in the intended checkout.
+The root must contain no control characters. This keeps a trailing newline
+from selecting a similarly named sibling directory. Spaces are supported.
