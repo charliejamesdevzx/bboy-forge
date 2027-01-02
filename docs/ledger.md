@@ -28,3 +28,10 @@ A mistaken approval previously required replacing the whole plan to undo it
 on the same commit. Revocation now removes one acceptance under the existing
 lock and records the original revision. Tests exercise dirty and changed
 checkouts, invalid IDs, release rejection and reuse of unaffected evidence.
+
+## 0.3.0
+
+Added a machine-readable release preview without recording a release event.
+Status and release share the decision logic. Regression fixtures cover stale
+proof, missing commits, sensitive filenames, withheld plan text and a
+partially written last criterion that could previously be silently skipped.
