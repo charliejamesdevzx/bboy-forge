@@ -9,9 +9,9 @@ die() {
 }
 usage() {
   cat <<'HELP'
-forge 0.1.2
+forge 0.2.0
   init | doctor | status | history | help
-  plan TITLE CRITERION... | accept NUMBER
+  plan TITLE CRITERION... | accept NUMBER | revoke NUMBER
   skills | run NAME [--allow-agent claude|codex|gemini|opencode|ollama|generic [MODEL_OR_PATH]]
   build SLUG | review [BASE_COMMIT] | verify [-- PROGRAM ARG...]
   release
@@ -171,12 +171,22 @@ status | release)
     echo "candidate $rev"
   fi
   ;;
-accept)
-  [[ ${1:-} =~ ^[1-9][0-9]{0,5}$ && -f $plan ]] || die "invalid criterion"
+accept | revoke)
+  [[ $# == 1 && $1 =~ ^[1-9][0-9]{0,5}$ && -f $plan ]] || die "invalid criterion"
   (($1 < $(wc -l <"$plan"))) || die "no such criterion"
-  clean || die "commit changes first"
-  head_id >"$state/ok-$1"
-  record "$1"
+  approval=$state/ok-$1
+  if [[ $cmd == revoke ]]; then
+    [[ -f $approval && ! -L $approval ]] || die "criterion has no recorded acceptance"
+    # An older acceptance can become active again if HEAD moves back.
+    rev=$(<"$approval")
+    [[ $rev =~ ^[a-f0-9]{40}$ || $rev =~ ^[a-f0-9]{64}$ ]] || die "invalid acceptance record"
+    rm "$approval"
+  else
+    clean || die "commit changes first"
+    rev=$(head_id)
+    printf '%s\n' "$rev" >"$approval"
+  fi
+  record "$1" "$rev"
   ;;
 build)
   slug "${1:-}" || die "invalid slug"

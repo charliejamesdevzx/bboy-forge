@@ -49,3 +49,11 @@ download models, call paid APIs or change the checkout. Only the explicit
 flag starts one. Forge never interprets their responses.
 
 See [design and troubleshooting](docs/architecture.md) and [security](SECURITY.md).
+
+## Withdraw a decision
+
+Use `forge status` to find the criterion number. Run `forge revoke 2`
+to withdraw criterion 2, even with uncommitted work. Release stays blocked
+until you accept it again. The plan, other decisions and verification proof
+remain intact. If the recorded decision belongs to an earlier commit,
+revocation also prevents that approval from returning on checkout.
