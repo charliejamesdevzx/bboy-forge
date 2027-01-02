@@ -108,3 +108,41 @@ setup() {
   [ "$status" = 23 ]
   "$F" history | grep -F "verify $start 23"
 }
+@test "revoking one criterion blocks release without losing other approvals or proof" {
+  "$F" plan release one two
+  "$F" accept 1
+  "$F" accept 2
+  "$F" verify -- test -s file
+  "$F" release
+  "$F" revoke 2
+  run "$F" release
+  [ "$status" = 1 ]
+  [[ "$output" == *"1 [x] one"* && "$output" == *"2 [ ] two"* ]]
+  "$F" history | grep -F "revoke $(git rev-parse HEAD) 2"
+  "$F" accept 2
+  "$F" release
+}
+@test "revocation works on a dirty checkout and identifies the original revision" {
+  "$F" plan test one
+  "$F" accept 1
+  original=$(git rev-parse HEAD)
+  echo change >>file
+  git commit -qam update
+  echo dirty >>file
+  "$F" revoke 1
+  "$F" history | grep -F "revoke $original 1"
+  grep dirty file
+  run "$F" revoke 1
+  [ "$status" = 2 ]
+}
+@test "invalid revocation cannot clear approval" {
+  "$F" plan test one
+  "$F" accept 1
+  for value in 0 2 ../proof 01; do
+    run "$F" revoke "$value"
+    [ "$status" = 2 ]
+  done
+  run "$F" revoke 1 extra
+  [ "$status" = 2 ]
+  "$F" status | grep -F '1 [x]'
+}

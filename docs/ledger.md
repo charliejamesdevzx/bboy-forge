@@ -21,3 +21,10 @@ A checkout inside a verification command returned success without proof and
 attributed the result to the new commit. Added fixtures for child statuses
 0 and 23. Compare the ending HEAD to the original, preserve nonzero exits
 and invalidate the verification without undoing any checkout edits.
+
+## 0.2.0
+
+A mistaken approval previously required replacing the whole plan to undo it
+on the same commit. Revocation now removes one acceptance under the existing
+lock and records the original revision. Tests exercise dirty and changed
+checkouts, invalid IDs, release rejection and reuse of unaffected evidence.

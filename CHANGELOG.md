@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+Withdraw one acceptance with `forge revoke NUMBER` without replacing the plan.
+
 ## 0.1.2
 
 Reject verification across a changed HEAD and keep the original command result in history.
